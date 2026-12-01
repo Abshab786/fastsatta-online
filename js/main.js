@@ -1,12 +1,13 @@
 /*
-   FASTSATTA.ONLINE - Production Engine with Verified Delhi Nagar Historical Dataset (From delhi-nagar.html)
+   FASTSATTA.ONLINE - Dynamic Month Engine: Strict Month-Specific Chart Isolation
 */
 
 document.addEventListener('DOMContentLoaded', () => {
 
-    // HARD PURGE stale LocalStorage keys on load
+    // HARD PURGE all stale LocalStorage keys on load to prevent cross-month leakage
     try {
         localStorage.removeItem('fastsatta_live_results');
+        localStorage.removeItem('fastsatta_chart_overrides');
     } catch(e) {}
 
     // Universal Date String Parser
@@ -61,8 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const m = dateMap.month;
         const y = dateMap.year;
 
-        const formattedDash = `${d}-${m}-${y}`; // e.g. "01-11-2026"
-        const isoDash = `${y}-${m}-${d}`;       // e.g. "2026-11-01"
+        const formattedDash = `${d}-${m}-${y}`; // e.g. "01-12-2026"
+        const isoDash = `${y}-${m}-${d}`;       // e.g. "2026-12-01"
 
         const yesterdayDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
         const yParts = formatter.formatToParts(yesterdayDate);
@@ -171,7 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
         applyChartCustomOverrides();
     }
 
-    // 4. Markets Master Config (Exact Delhi Nagar Verified October Dataset with oldNum: "64")
+    // 4. Markets Master Config
     const defaultMarketsData = [
         { id: "DS", name: "DISAWAR", timeStr: "05:00 AM", hour: 5, minute: 0, oldNum: "27", tableIdx: 1, colIdx: 5 },
         { id: "HK", name: "HARYANA KING", timeStr: "01:30 PM", hour: 13, minute: 30, oldNum: "19", tableIdx: 0, colIdx: 1 },
@@ -218,8 +219,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const chartData = await response2.json();
                 if (chartData) {
                     let mapData = {};
+                    const currentPrefix = `${dateInfo.todayYear}_${dateInfo.todayMonth}_`;
                     for (const k in chartData) {
-                        if (chartData[k] && chartData[k].num) {
+                        // Strict filter: Only map entries belonging to current year & current month!
+                        if (k.startsWith(currentPrefix) && chartData[k] && chartData[k].num) {
                             mapData[k] = chartData[k].num;
                         }
                     }
@@ -247,7 +250,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const targetMins = market.hour * 60 + market.minute;
                 const waitStartMins = targetMins === 0 ? 1380 : targetMins - 60; // 11:00 PM for Gali
 
-                let yesterdayNumToShow = market.oldNum;
+                let yesterdayNumToShow = "--"; // Clean pending on Day 1
                 let isTodayDeclared = false;
                 let todayNumValue = "--";
 
@@ -358,29 +361,26 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Apply Admin Custom Chart Record Overrides (Strictly Black Color Digits)
+    // Apply Admin Custom Chart Record Overrides (Strict Month Matching)
     function applyChartCustomOverrides() {
         try {
             const savedOverrides = localStorage.getItem('fastsatta_chart_overrides');
             if (savedOverrides) {
                 const overrides = JSON.parse(savedOverrides);
+                const currentMonthPrefix = `${dateInfo.todayYear}_${dateInfo.todayMonth}_`;
+
                 for (const key in overrides) {
-                    const parts = key.split('_');
-                    let dayPart = "";
-                    let marketName = "";
+                    // Strict filter: Only apply overrides that explicitly match current year and month!
+                    if (key.startsWith(currentMonthPrefix)) {
+                        const parts = key.split('_'); // ["2026", "12", "01", "GALI"]
+                        const dayPart = parts[2];
+                        const marketName = parts[3];
+                        const customNum = overrides[key];
 
-                    if (parts.length === 4) {
-                        dayPart = parts[2];
-                        marketName = parts[3];
-                    } else if (parts.length === 2) {
-                        dayPart = parts[0];
-                        marketName = parts[1];
-                    }
-
-                    const customNum = overrides[key];
-                    const foundMarket = defaultMarketsData.find(m => m.name === marketName);
-                    if (foundMarket && dayPart) {
-                        updateSpecificDateTableCell(foundMarket.tableIdx, foundMarket.colIdx, dayPart, customNum);
+                        const foundMarket = defaultMarketsData.find(m => m.name === marketName);
+                        if (foundMarket && dayPart) {
+                            updateSpecificDateTableCell(foundMarket.tableIdx, foundMarket.colIdx, dayPart, customNum);
+                        }
                     }
                 }
             }
